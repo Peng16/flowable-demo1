@@ -17,8 +17,29 @@ import { ref, onMounted, onUnmounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import request from '@/utils/request'
 
+import BpmnModeler from 'bpmn-js/lib/Modeler'
+import propertiesPanelModule from 'bpmn-js-properties-panel'
+import camundaModdleDescriptor from 'camunda-bpmn-moddle/resources/camunda'
 // 设计器实例
 let designer = null
+// 初始化设计器
+const initDesigner = () => {
+  designer = new BpmnModeler({
+    container: '#processDesigner',
+    propertiesPanel: {
+      parent: '#propertiesPanel'
+    },
+    additionalModules: [
+      propertiesPanelModule
+    ],
+    moddleExtensions: {
+      camunda: camundaModdleDescriptor
+    }
+  })
+
+  // 加载空流程
+  designer.importXML('<bpmn:definitions ...></bpmn:definitions>')
+}
 
 // 初始化设计器
 const initDesigner = () => {
