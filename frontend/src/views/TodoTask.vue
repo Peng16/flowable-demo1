@@ -1,146 +1,120 @@
 <template>
   <div class="todo-task-container">
-    <el-card shadow="hover">
-      <div class="search-form">
-        <el-form :inline="true" :model="searchForm" class="demo-form-inline">
-          <el-form-item label="流程关键字">
-            <el-input v-model="searchForm.processDefinitionKey" placeholder="请输入流程关键字"></el-input>
-          </el-form-item>
-          <el-form-item>
-            <el-button type="primary" @click="getTodoTasks">查询</el-button>
-            <el-button @click="resetSearch">重置</el-button>
-          </el-form-item>
-        </el-form>
-      </div>
+    <el-card title="我的待办任务" shadow="hover">
+      <!-- 查询条件 -->
+      <el-form :inline="true" :model="searchForm" class="mb-4">
+        <el-form-item label="流程名称">
+          <el-input v-model="searchForm.processDefinitionKey" placeholder="请输入流程名称" clearable />
+        </el-form-item>
+        <el-form-item label="处理人">
+          <el-input v-model="searchForm.userId" placeholder="请输入处理人ID" clearable />
+        </el-form-item>
+        <el-form-item>
+          <el-button type="primary" @click="getTodoTasks">查询</el-button>
+          <el-button @click="resetSearch">重置</el-button>
+        </el-form-item>
+      </el-form>
 
-      <el-table :data="taskList" border stripe style="width: 100%;margin-top: 20px" v-loading="loading">
-        <el-table-column prop="taskName" label="任务名称" width="150"></el-table-column>
-        <el-table-column prop="processDefinitionName" label="流程名称" width="180"></el-table-column>
-        <el-table-column prop="createTime" label="创建时间" width="200">
+      <!-- 任务列表 -->
+      <el-table :data="taskList" border stripe @row-click="handleRowClick">
+        <el-table-column prop="id" label="任务ID" width="180" />
+        <el-table-column prop="name" label="任务名称" width="150" />
+        <el-table-column prop="processDefinitionName" label="流程名称" width="180" />
+        <el-table-column prop="processDefinitionKey" label="流程Key" width="150" />
+        <el-table-column prop="processInstanceId" label="实例ID" width="180" />
+        <el-table-column prop="assignee" label="处理人" width="100" />
+        <el-table-column prop="createTime" label="创建时间" width="200" />
+        <el-table-column label="操作" width="200">
           <template #default="scope">
-            {{ scope.row.createTime | formatDate }}
-          </template>
-        </el-table-column>
-        <el-table-column prop="assignee" label="处理人" width="100"></el-table-column>
-        <el-table-column label="操作" width="300">
-          <template #default="scope">
-            <el-button type="primary" size="small" @click="claimTask(scope.row)">认领</el-button>
-            <el-button type="success" size="small" @click="completeTask(scope.row)">完成</el-button>
-            <el-button type="warning" size="small" @click="delegateTask(scope.row)">委派</el-button>
-            <el-button type="danger" size="small" @click="rejectTask(scope.row)">退回</el-button>
+            <el-button type="primary" size="small" @click="handleComplete(scope.row)">完成</el-button>
+            <el-button type="info" size="small" @click="handleView(scope.row)">查看</el-button>
+            <el-button type="warning" size="small" @click="handleAssign(scope.row)">委派</el-button>
           </template>
         </el-table-column>
       </el-table>
 
+      <!-- 分页 -->
       <el-pagination
-        @size-change="handleSizeChange"
-        @current-change="handleCurrentChange"
-        :current-page="pageNum"
-        :page-sizes="[10, 20, 50, 100]"
-        :page-size="pageSize"
-        layout="total, sizes, prev, pager, next, jumper"
-        :total="total">
-      </el-pagination>
+          v-model:current-page="pageNum"
+          v-model:page-size="pageSize"
+          :page-sizes="[10, 20, 50, 100]"
+          :total="total"
+          layout="total, sizes, prev, pager, next, jumper"
+          @size-change="handleSizeChange"
+          @current-change="handleCurrentChange"
+          class="mt-4 pagination-right"
+      />
+
+      <!-- 完成任务弹窗 -->
+      <el-dialog v-model="completeDialogVisible" title="完成任务" width="500px">
+        <el-form :model="completeForm" label-width="80px">
+          <el-form-item label="处理意见">
+            <el-input v-model="completeForm.comment" type="textarea" rows="4" placeholder="请输入处理意见" />
+          </el-form-item>
+          <el-form-item label="流程变量">
+            <json-viewer v-model="completeForm.variables" :expand-depth="2" copyable editable />
+          </el-form-item>
+        </el-form>
+        <template #footer>
+          <el-button @click="completeDialogVisible = false">取消</el-button>
+          <el-button type="primary" @click="submitComplete">确认完成</el-button>
+        </template>
+      </el-dialog>
     </el-card>
-
-    <!-- 完成任务弹窗 -->
-    <el-dialog v-model="completeDialogVisible" title="完成任务" width="500px">
-      <el-form :model="completeForm" label-width="80px">
-        <el-form-item label="流程变量">
-          <json-viewer :value="completeForm.variables" editable border></json-viewer>
-        </el-form-item>
-        <el-form-item label="备注">
-          <el-input v-model="completeForm.remark" type="textarea" rows="3"></el-input>
-        </el-form-item>
-      </el-form>
-      <template #footer>
-        <el-button @click="completeDialogVisible = false">取消</el-button>
-        <el-button type="primary" @click="doCompleteTask">确认完成</el-button>
-      </template>
-    </el-dialog>
-
-    <!-- 退回任务弹窗 -->
-    <el-dialog v-model="rejectDialogVisible" title="退回任务" width="400px">
-      <el-form :model="rejectForm" label-width="80px">
-        <el-form-item label="退回原因">
-          <el-input v-model="rejectForm.reason" type="textarea" rows="3"></el-input>
-        </el-form-item>
-      </el-form>
-      <template #footer>
-        <el-button @click="rejectDialogVisible = false">取消</el-button>
-        <el-button type="danger" @click="doRejectTask">确认退回</el-button>
-      </template>
-    </el-dialog>
   </div>
 </template>
 
 <script setup>
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import request from '@/utils/request'
-import JsonViewer from 'vue3-json-viewer'
+import request from '@/utils/request' // 导入请求工具
+import JsonViewer from 'vue3-json-viewer' // 导入JSON查看组件
+import 'vue3-json-viewer/dist/index.css' // 导入JSON组件样式
 
-// 格式化日期过滤器
-const formatDate = (dateStr) => {
-  if (!dateStr) return ''
-  const date = new Date(dateStr)
-  return `${date.getFullYear()}-${(date.getMonth() + 1).toString().padStart(2, '0')}-${date.getDate().toString().padStart(2, '0')} ${date.getHours().toString().padStart(2, '0')}:${date.getMinutes().toString().padStart(2, '0')}:${date.getSeconds().toString().padStart(2, '0')}`
-}
-
-// 搜索表单
-const searchForm = reactive({
-  processDefinitionKey: ''
-})
-
-// 分页参数
+// 响应式数据
 const pageNum = ref(1)
 const pageSize = ref(10)
 const total = ref(0)
-const loading = ref(false)
 const taskList = ref([])
-
-// 完成任务弹窗
+const searchForm = reactive({
+  processDefinitionKey: '',
+  userId: 'admin' // 默认当前用户
+})
 const completeDialogVisible = ref(false)
 const completeForm = reactive({
   taskId: '',
-  variables: {},
-  remark: ''
+  comment: '',
+  variables: {}
 })
 
-// 退回任务弹窗
-const rejectDialogVisible = ref(false)
-const rejectForm = reactive({
-  taskId: '',
-  reason: ''
+// 初始化加载数据
+onMounted(() => {
+  getTodoTasks()
 })
-
-// 获取当前用户ID（示例）
-const userId = ref('admin')
 
 // 获取待办任务列表
 const getTodoTasks = async () => {
-  loading.value = true
   try {
     const res = await request.get('/api/flowable/task/todo/list', {
       params: {
         pageNum: pageNum.value,
         pageSize: pageSize.value,
-        userId: userId.value,
+        userId: searchForm.userId,
         processDefinitionKey: searchForm.processDefinitionKey
       }
     })
-    taskList.value = res
-    total.value = res.length // 实际需后端返回总数
-    loading.value = false
+    taskList.value = res.data.records || []
+    total.value = res.data.total || 0
   } catch (error) {
-    loading.value = false
-    ElMessage.error('获取待办任务失败')
+    console.error('获取待办任务失败：', error)
   }
 }
 
-// 重置搜索
+// 重置查询条件
 const resetSearch = () => {
   searchForm.processDefinitionKey = ''
+  searchForm.userId = 'admin'
+  pageNum.value = 1
   getTodoTasks()
 }
 
@@ -156,100 +130,79 @@ const handleCurrentChange = (val) => {
   getTodoTasks()
 }
 
-// 认领任务
-const claimTask = async (row) => {
+// 行点击事件
+const handleRowClick = (row) => {
+  console.log('点击任务行：', row)
+}
+
+// 查看任务详情
+const handleView = async (row) => {
   try {
-    await ElMessageBox.confirm('确认认领该任务吗？', '提示', {
-      confirmButtonText: '确认',
-      cancelButtonText: '取消',
-      type: 'warning'
-    })
-    await request.put(`/api/flowable/task/claim/${row.taskId}`, {}, {
-      params: { userId: userId.value }
-    })
-    ElMessage.success('认领成功')
-    getTodoTasks()
+    const res = await request.get(`/api/flowable/task/${row.id}`)
+    ElMessage.success('获取任务详情成功')
+    console.log('任务详情：', res.data)
   } catch (error) {
-    ElMessage.info('已取消认领')
+    ElMessage.error('获取任务详情失败')
   }
 }
 
 // 打开完成任务弹窗
-const completeTask = (row) => {
-  completeForm.taskId = row.taskId
-  completeForm.variables = row.variables || {}
-  completeForm.remark = ''
+const handleComplete = (row) => {
+  completeForm.taskId = row.id
+  completeForm.comment = ''
+  completeForm.variables = {}
   completeDialogVisible.value = true
 }
 
-// 确认完成任务
-const doCompleteTask = async () => {
+// 提交完成任务
+const submitComplete = async () => {
   try {
-    await request.post(`/api/flowable/task/complete/${completeForm.taskId}`, completeForm.variables, {
-      params: { userId: userId.value }
+    await request.post('/api/flowable/task/complete', {
+      taskId: completeForm.taskId,
+      comment: completeForm.comment,
+      variables: completeForm.variables
     })
     ElMessage.success('任务完成成功')
     completeDialogVisible.value = false
-    getTodoTasks()
+    getTodoTasks() // 刷新列表
   } catch (error) {
     ElMessage.error('任务完成失败')
   }
 }
 
-// 打开退回任务弹窗
-const rejectTask = (row) => {
-  rejectForm.taskId = row.taskId
-  rejectForm.reason = ''
-  rejectDialogVisible.value = true
-}
-
-// 确认退回任务
-const doRejectTask = async () => {
+// 任务委派
+const handleAssign = async (row) => {
   try {
-    await request.post(`/api/flowable/task/reject/${rejectForm.taskId}`, {}, {
-      params: {
-        userId: userId.value,
-        reason: rejectForm.reason
-      }
-    })
-    ElMessage.success('任务退回成功')
-    rejectDialogVisible.value = false
-    getTodoTasks()
-  } catch (error) {
-    ElMessage.error('任务退回失败')
-  }
-}
-
-// 委派任务
-const delegateTask = async (row) => {
-  // 简化实现，实际需选择委派对象
-  try {
-    const { value: assignee } = await ElMessageBox.prompt('请输入委派用户ID', '委派任务', {
-      confirmButtonText: '确认',
+    await ElMessageBox.prompt('请输入被委派人ID', '任务委派', {
+      confirmButtonText: '确定',
       cancelButtonText: '取消'
+    }).then(async ({ value }) => {
+      await request.post(`/api/flowable/task/${row.id}/assign`, {
+        assignee: value
+      })
+      ElMessage.success('任务委派成功')
+      getTodoTasks() // 刷新列表
     })
-    if (assignee) {
-      // 调用委派接口（需后端实现）
-      ElMessage.success('委派成功')
-      getTodoTasks()
-    }
   } catch (error) {
     ElMessage.info('已取消委派')
   }
 }
-
-// 页面加载时获取数据
-onMounted(() => {
-  getTodoTasks()
-})
 </script>
 
 <style scoped>
 .todo-task-container {
-  padding: 20px;
+  padding: 10px;
 }
 
-.search-form {
-  margin-bottom: 10px;
+.mb-4 {
+  margin-bottom: 16px;
+}
+
+.mt-4 {
+  margin-top: 16px;
+}
+
+.pagination-right {
+  text-align: right;
 }
 </style>
